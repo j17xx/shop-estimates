@@ -45,7 +45,7 @@ const car = j => [j.year, j.make, j.model].filter(Boolean).join(' ');
 
 function newJob(data = {}) {
   const j = {id: uid(), orderNo: 'SO-' + db.settings.nextOrder++, date: today(), name: '', phone: '', email: '', address: '',
-    year: '', make: '', model: '', vin: '', plate: '', mileage: '', concern: '', notes: '', lines: [], discount: 0,
+    year: '', make: '', model: '', vin: '', engine: '', plate: '', mileage: '', concern: '', notes: '', lines: [], discount: 0,
     taxRate: db.settings.taxRate, taxLabor: db.settings.taxLabor, payments: [], ...data};
   db.jobs.unshift(j); save();
   return j;
@@ -66,8 +66,50 @@ const field = (j, k, label, type = 'text', extra = '') =>
 const customerFields = j =>
   field(j,'name','Customer name','text','autocapitalize="words"') + field(j,'phone','Phone','tel') + field(j,'email','Email','email') + field(j,'address','Address') +
   field(j,'year','Year','text','inputmode="numeric"') + field(j,'make','Make','text','autocapitalize="words"') + field(j,'model','Model') +
-  field(j,'vin','VIN','text','maxlength="17" autocapitalize="characters"') + field(j,'plate','License plate','text','autocapitalize="characters"') + field(j,'mileage','Mileage','text','inputmode="numeric"') +
+  `<div class="wide vinrow">${field(j,'vin','VIN (17 characters)','text','autocapitalize="characters" autocorrect="off" spellcheck="false"')}<button type="button" data-vin>Look up VIN</button><small class="mute" data-vinmsg>Tip: tap the VIN box, then choose Scan Text (or AutoFill &gt; Scan Text) to read it with the camera.</small></div>` +
+  field(j,'engine','Engine') + field(j,'plate','License plate','text','autocapitalize="characters"') + field(j,'mileage','Mileage','text','inputmode="numeric"') +
   `<label class="wide">What's wrong / work requested<textarea name="concern">${esc(j.concern)}</textarea></label>`;
+
+/* ---------- VIN ---------- */
+// Barcodes sometimes add a leading "I"; a real VIN never contains I, O or Q.
+function cleanVin(raw) {
+  let v = String(raw).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (v.length === 18 && v[0] === 'I') v = v.slice(1);
+  return v.replace(/[OQ]/g, '0').replace(/I/g, '1');
+}
+// Position 9 is a check digit on North American vehicles; it catches misread characters.
+function vinChecks(v) {
+  const letters = 'ABCDEFGHJKLMNPRSTUVWXYZ', values = '12345678123457923456789';
+  const val = c => letters.includes(c) ? +values[letters.indexOf(c)] : +c;
+  const weights = [8,7,6,5,4,3,2,10,0,9,8,7,6,5,4,3,2];
+  const r = [...v].reduce((a, c, i) => a + val(c) * weights[i], 0) % 11;
+  return v[8] === (r === 10 ? 'X' : String(r));
+}
+async function lookupVin(form) {
+  const box = form.elements.vin, msg = $('[data-vinmsg]', form);
+  const vin = cleanVin(box.value);
+  const put = (name, value) => {
+    const el = form.elements[name];
+    if (value) { el.value = value; el.dispatchEvent(new Event('input', {bubbles: true})); }
+  };
+  if (vin.length !== 17) return msg.textContent = `A VIN has 17 characters; this one has ${vin.length}.`;
+  put('vin', vin);
+  const warn = vinChecks(vin) ? '' : ' Check the VIN against the car: it may have a wrong character.';
+  msg.textContent = 'Looking up…';
+  try {
+    const res = await fetch(`https://vpic.nhtsa.dot.gov/api/vehicles/DecodeVinValues/${vin}?format=json`);
+    const d = (await res.json()).Results[0];
+    if (box.value !== vin) return;
+    if (!d.Make) return msg.textContent = 'No vehicle found for this VIN.' + warn;
+    const make = d.Make.length > 3 ? d.Make[0] + d.Make.slice(1).toLowerCase() : d.Make;
+    put('year', d.ModelYear); put('make', make); put('model', [d.Model, d.Trim].filter(Boolean).join(' '));
+    put('engine', [d.DisplacementL && Number(d.DisplacementL).toFixed(1) + 'L', d.EngineCylinders && d.EngineCylinders + ' cyl', d.FuelTypePrimary].filter(Boolean).join(' '));
+    msg.textContent = `Found: ${d.ModelYear} ${make} ${d.Model}.` + warn;
+  } catch (e) {
+    msg.textContent = 'Could not look it up. Check the internet connection and try again.' + warn;
+  }
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-vin]'); if (b) lookupVin(b.form); });
 
 /* ---------- screens ---------- */
 const view = {};
@@ -215,7 +257,7 @@ view.doc = (main, id) => {
     <header><div><h1>${esc(s.shop)}</h1><div class="pre">${esc(s.address)}</div><div>${esc([s.phone, s.email].filter(Boolean).join(' · '))}</div></div>
       <div class="num"><h1>${kind.toUpperCase()}</h1>${j.invoiceNo ? `<div>Invoice # ${esc(j.invoiceNo)}</div><div>Invoice date ${nice(j.invoiceDate)}</div>` : ''}<div>Sales Order # ${esc(j.orderNo)}</div><div>Date ${nice(j.date)}</div></div></header>
     <div class="cols"><div><b>Customer</b><div>${esc(j.name)}</div><div>${esc(j.address)}</div><div>${esc(j.phone)}</div><div>${esc(j.email)}</div></div>
-      <div><b>Vehicle</b><div>${esc(car(j))}</div>${j.vin ? `<div>VIN ${esc(j.vin)}</div>` : ''}${j.plate ? `<div>Plate ${esc(j.plate)}</div>` : ''}${j.mileage ? `<div>Mileage ${esc(j.mileage)}</div>` : ''}</div></div>
+      <div><b>Vehicle</b><div>${esc(car(j))}</div>${j.engine ? `<div>Engine ${esc(j.engine)}</div>` : ''}${j.vin ? `<div>VIN ${esc(j.vin)}</div>` : ''}${j.plate ? `<div>Plate ${esc(j.plate)}</div>` : ''}${j.mileage ? `<div>Mileage ${esc(j.mileage)}</div>` : ''}</div></div>
     ${j.concern ? `<p><b>Work requested:</b> <span class="pre">${esc(j.concern)}</span></p>` : ''}
     <table><tr><th>Item</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Amount</th></tr>${j.lines.map(l =>
       `<tr><td>${esc(l.name)}</td><td class="num">${l.qty}</td><td class="num">${money(l.price)}</td><td class="num">${money(l.qty * l.price)}</td></tr>`).join('')}</table>
@@ -294,8 +336,8 @@ view.customers = main => {
   main.innerHTML = `<div class="bar"><h1>Customers</h1></div><div class="card">${list.length ? `<table><tr><th>Name</th><th>Phone</th><th>Vehicle</th><th class="num">Visits</th><th></th></tr>${list.map((js, i) =>
     `<tr><td>${esc(js[0].name)}</td><td>${esc(js[0].phone)}</td><td>${esc(car(js[0]))}</td><td class="num">${js.length}</td><td class="num"><button data-i="${i}">New estimate</button></td></tr>`).join('')}</table>` : '<p class="mute">Customers appear here once they have a job.</p>'}</div>`;
   $$('[data-i]').forEach(b => b.onclick = () => {
-    const {name, phone, email, address, year, make, model, vin, plate} = list[b.dataset.i][0];
-    location.hash = 'job/' + newJob({name, phone, email, address, year, make, model, vin, plate}).id;
+    const {name, phone, email, address, year, make, model, vin, engine, plate} = list[b.dataset.i][0];
+    location.hash = 'job/' + newJob({name, phone, email, address, year, make, model, vin, engine, plate}).id;
   });
 };
 
