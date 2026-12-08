@@ -501,7 +501,7 @@ function route() {
   close();
   const [name, id] = (location.hash.slice(1) || 'home').split('/');
   $('#brand').textContent = db.settings.shop;
-  $$('#nav a').forEach(a => a.classList.toggle('on', a.hash === '#' + name));
+  $$('#nav a').forEach(a => a.classList.toggle('on', a.hash === '#' + name && !a.classList.contains('brand')));
   // customer fill-out screen hides the shop menu so they don't browse other records
   $$('#nav a').forEach(a => a.style.visibility = name === 'intake' && a.hash !== '#home' ? 'hidden' : '');
   const main = $('#main');
