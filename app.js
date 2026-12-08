@@ -231,7 +231,7 @@ view.home = main => {
 };
 
 view.intake = main => {
-  main.innerHTML = `<div class="card"><img class="welcome" src="logo.png" alt=""><h1>Welcome to ${esc(db.settings.shop)}</h1>
+  main.innerHTML = `<div class="bar"><a class="btn" href="#home">← Back</a></div><div class="card"><img class="welcome" src="logo.png" alt=""><h1>Welcome to ${esc(db.settings.shop)}</h1>
   <p class="mute">Please tell us about you and your vehicle, then hand the iPad back.</p>
   <form class="grid">${customerFields({})}<div class="wide"><button class="primary" style="width:100%">Submit</button></div></form></div>`;
   $('form').onsubmit = e => {
@@ -502,8 +502,6 @@ function route() {
   const [name, id] = (location.hash.slice(1) || 'home').split('/');
   $('#brand').textContent = db.settings.shop;
   $$('#nav a').forEach(a => a.classList.toggle('on', a.hash === '#' + name && !a.classList.contains('brand')));
-  // customer fill-out screen hides the shop menu so they don't browse other records
-  $$('#nav a').forEach(a => a.style.visibility = name === 'intake' && a.hash !== '#home' ? 'hidden' : '');
   const main = $('#main');
   (view[name] || view.home)(main, id);
   window.scrollTo(0, 0);

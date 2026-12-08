@@ -12,7 +12,7 @@ Estimate and invoice app for the car repair business, sized for the iPad (A16).
 ## Good to know
 - Data stays on the one device. Use **Settings > Download backup** often.
 - "Record payment" only writes down money already received. It does not charge a card.
-- The customer form hides most of the menu but is not a lock. For that, use iPad Guided Access.
+- A customer holding the iPad on the New customer form can still open other screens.
 - To get it on the iPad it has to be hosted on a web address (https). Then open it in Safari and choose
   Share > Add to Home Screen.
 
