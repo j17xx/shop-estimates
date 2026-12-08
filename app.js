@@ -13,7 +13,7 @@ const nice = d => d ? new Date(d + 'T12:00').toLocaleDateString('en-US') : '';
 const starter = [
   ['Labor','Labor (per hour)',120],['Labor','Diagnostic check',95],
   ['Service','Oil change - synthetic',79.99],['Service','Oil change - conventional',49.99],['Service','Tire rotation',29.99],['Service','Wheel alignment',99],['Service','Air conditioning recharge',149],['Service','Coolant flush',119],['Service','Brake fluid flush',99],
-  ['Part','Brake pads - front',65],['Part','Brake pads - rear',60],['Part','Brake rotor (each)',70],['Part','Battery',165],['Part','Alternator',220],['Part','Starter',190],['Part','Spark plug (each)',9],['Part','Air filter',22],['Part','Cabin filter',24],['Part','Wiper blades (pair)',32],['Part','Serpentine belt',45]
+  ['Part','Brake pads - front',65],['Part','Brake pads - rear',60],['Part','Brake rotor (each)',70],['Part','Battery',165],['Part','Alternator',220],['Part','Starter',190],['Part','Spark plug (each)',9],['Part','Engine air filter',22],['Part','Cabin air filter',24],['Part','Wiper blades (pair)',32],['Part','Serpentine belt',45]
 ].map(([cat, name, price]) => ({id: uid(), cat, name, price}));
 
 const OLD_TERMS = 'I authorize the repairs listed above. Estimate is valid for 30 days. Additional work will not be done without my approval.';
@@ -69,6 +69,11 @@ if (!db.settings.engineItems) {
   db.settings.engineItems = true;
 }
 if (['My Shop', 'Hubcity Starter & Generator'].includes(db.settings.shop)) db.settings.shop = SHOP;
+// Clearer filter names, also for price lists saved earlier (only if the shop never renamed them)
+db.catalog.forEach(i => {
+  if (i.name === 'Air filter') i.name = 'Engine air filter';
+  if (i.name === 'Cabin filter') i.name = 'Cabin air filter';
+});
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(db)); }
   catch (e) { ask('Could not save! Storage is full or blocked. Download a backup from Settings now.', 'OK'); }
@@ -212,12 +217,12 @@ const TOPICS = [
 
 // Extras that often go with a job on the estimate: [words in an item, price list items to offer]
 const ADDONS = [
-  [/oil change/i, ['Air filter','Cabin filter','Wiper blades (pair)','Tire rotation']],
+  [/oil change/i, ['Engine air filter','Cabin air filter','Wiper blades (pair)','Tire rotation']],
   [/brake pads/i, ['Brake rotor (each)','Brake fluid flush']],
   [/tire rotation/i, ['Wheel alignment']],
   [/timing/i, ['Water pump']],
   [/alternator|coolant flush|water pump/i, ['Serpentine belt']],
-  [/spark plug/i, ['Air filter']]
+  [/spark plug/i, ['Engine air filter']]
 ];
 function addonIdeas(j) {
   const names = ADDONS.filter(([re]) => j.lines.some(l => re.test(l.name))).flatMap(a => a[1]);
