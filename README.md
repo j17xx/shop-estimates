@@ -20,3 +20,6 @@ Estimate and invoice app for the car repair business, sized for the iPad (A16).
 - Online form the customer fills in from their own phone
 - Customer reviews and signs from a link
 - Online payment (through a payment company such as Square or Stripe)
+
+## Credits
+`zxing.min.js` is @zxing/library 0.21.3 (barcode reader), Apache License 2.0, https://github.com/zxing-js/library

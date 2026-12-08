@@ -12,18 +12,40 @@ const nice = d => d ? new Date(d + 'T12:00').toLocaleDateString('en-US') : '';
 // Starter prices are examples; edit them under "Price list".
 const starter = [
   ['Labor','Labor (per hour)',120],['Labor','Diagnostic check',95],
-  ['Service','Oil change - synthetic',79.99],['Service','Oil change - conventional',49.99],['Service','Tire rotation',29.99],['Service','Wheel alignment',99],['Service','A/C recharge',149],['Service','Coolant flush',119],['Service','Brake fluid flush',99],
+  ['Service','Oil change - synthetic',79.99],['Service','Oil change - conventional',49.99],['Service','Tire rotation',29.99],['Service','Wheel alignment',99],['Service','Air conditioning recharge',149],['Service','Coolant flush',119],['Service','Brake fluid flush',99],
   ['Part','Brake pads - front',65],['Part','Brake pads - rear',60],['Part','Brake rotor (each)',70],['Part','Battery',165],['Part','Alternator',220],['Part','Starter',190],['Part','Spark plug (each)',9],['Part','Air filter',22],['Part','Cabin filter',24],['Part','Wiper blades (pair)',32],['Part','Serpentine belt',45]
 ].map(([cat, name, price]) => ({id: uid(), cat, name, price}));
 
+const OLD_TERMS = 'I authorize the repairs listed above. Estimate is valid for 30 days. Additional work will not be done without my approval.';
+const TERMS = [
+  'AUTHORIZATION. I authorize the work listed on this estimate and the parts needed for it, and permit the shop to road test and inspect my vehicle for that work. I confirm I own the vehicle or may authorize repairs on it.',
+  'PRICE AND CHANGES. No work will be done or charged beyond what I authorized. If more work or cost is needed, the shop will first give me the added parts, labor and new total and get my approval. This estimate is valid for 30 days.',
+  'TEARDOWN AND DIAGNOSIS. If parts must be taken apart to find the problem, I will get a separate teardown estimate first, including the cost to reassemble if I decline the repair.',
+  'PARTS. Parts are new unless marked used, rebuilt or reconditioned. Replaced parts are returned only if I ask when I authorize the work, except parts that must be sent back for warranty or exchange.',
+  'SUBLET WORK. Work sent to another business will be listed, and done only with my consent.',
+  'LIMITED WARRANTY. Parts and labor supplied by the shop are warranted for 12 months or 12,000 miles, whichever comes first, from the invoice date. The shop will repair or replace the defective work at its shop at no charge. Not covered: parts I supply (including their failure and damage caused by them), normal wear, accident, abuse, neglect, racing, later work by others, and problems unrelated to the work performed. Contact the shop and give it a chance to inspect before having warranty work done elsewhere.',
+  'EXISTING CONDITIONS. Older, worn or corroded parts can fail during normal repair work. The shop is not responsible for problems that existed before the work or are unrelated to it. I should remove valuables; the shop is not responsible for loss of personal items unless caused by its negligence.',
+  'PAYMENT AND PICKUP. Payment is due when the work is complete, before the vehicle is released. The shop keeps any lien rights allowed by California law, including Civil Code section 3068. A storage fee applies only if its amount is written on the estimate I authorize.',
+  'YOUR RIGHTS. Nothing here limits any right you have under law, or the responsibility of the shop for its own negligence, willful acts or violations of law. Automotive repair dealers in California are regulated by the Bureau of Automotive Repair, www.bar.ca.gov, (800) 952-5210.'
+].join('\n\n');
+// Compton rate from October 1, 2026 (CDTFA). Parts are taxed; repair labor is not.
+const TAX_RATE = 11.25;
+
 const blank = () => ({
-  settings: {shop: 'My Shop', phone: '', email: '', address: '', taxRate: 0, taxLabor: false, nextOrder: 1001, nextInvoice: 1001,
-    terms: 'I authorize the repairs listed above. Estimate is valid for 30 days. Additional work will not be done without my approval.'},
+  settings: {shop: 'My Shop', phone: '', email: '', address: '', ard: '', epa: '', taxRate: TAX_RATE, taxLabor: false, nextOrder: 1001, nextInvoice: 1001,
+    terms: TERMS, version: 2},
   catalog: starter, jobs: []
 });
 
 let db = blank();
 try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.jobs) db = s; } catch (e) {}
+// Update records saved by the first version without overwriting anything the shop typed.
+if (db.settings.version !== 2) {
+  const st = db.settings;
+  if (st.terms === OLD_TERMS) st.terms = TERMS;
+  if (!st.taxRate) st.taxRate = TAX_RATE;
+  st.version = 2;
+}
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(db)); }
   catch (e) { ask('Could not save! Storage is full or blocked. Download a backup from Settings now.', 'OK'); }
@@ -66,7 +88,7 @@ const field = (j, k, label, type = 'text', extra = '') =>
 const customerFields = j =>
   field(j,'name','Customer name','text','autocapitalize="words"') + field(j,'phone','Phone','tel') + field(j,'email','Email','email') + field(j,'address','Address') +
   field(j,'year','Year','text','inputmode="numeric"') + field(j,'make','Make','text','autocapitalize="words"') + field(j,'model','Model') +
-  `<div class="wide vinrow">${field(j,'vin','VIN (17 characters)','text','autocapitalize="characters" autocorrect="off" spellcheck="false"')}<button type="button" data-vin>Look up VIN</button><small class="mute" data-vinmsg>Tip: tap the VIN box, then choose Scan Text (or AutoFill &gt; Scan Text) to read it with the camera.</small></div>` +
+  `<div class="wide vinrow">${field(j,'vin','VIN (17 characters)','text','autocapitalize="characters" autocorrect="off" spellcheck="false"')}<label class="btn primary">Scan sticker<input type="file" accept="image/*" capture="environment" data-scan hidden></label><button type="button" data-vin>Look up VIN</button><small class="mute" data-vinmsg>Tip: tap the VIN box, then choose Scan Text (or AutoFill &gt; Scan Text) to read it with the camera.</small></div>` +
   field(j,'engine','Engine') + field(j,'plate','License plate','text','autocapitalize="characters"') + field(j,'mileage','Mileage','text','inputmode="numeric"') +
   `<label class="wide">What's wrong / work requested<textarea name="concern">${esc(j.concern)}</textarea></label>`;
 
@@ -111,8 +133,48 @@ async function lookupVin(form) {
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-vin]'); if (b) lookupVin(b.form); });
 
+// Door-sticker barcode: try the whole photo and the middle of it, at a few sizes and both directions.
+function readBarcode(img) {
+  const Z = window.ZXing, F = Z.BarcodeFormat;
+  const hints = new Map([[Z.DecodeHintType.TRY_HARDER, true], [Z.DecodeHintType.POSSIBLE_FORMATS, [F.CODE_39, F.CODE_128, F.DATA_MATRIX, F.QR_CODE, F.PDF_417]]]);
+  const reader = new Z.MultiFormatReader(), canvas = document.createElement('canvas'), ctx = canvas.getContext('2d', {willReadFrequently: true});
+  const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+  for (const turn of [false, true]) for (const crop of [1, 0.6, 0.35]) for (const size of [1600, 1000, 2400]) {
+    const sw = w * crop, sh = h * crop, k = Math.min(1, size / Math.max(sw, sh)), dw = Math.round(sw * k), dh = Math.round(sh * k);
+    canvas.width = turn ? dh : dw; canvas.height = turn ? dw : dh;
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.translate(canvas.width / 2, canvas.height / 2); if (turn) ctx.rotate(Math.PI / 2);
+    ctx.drawImage(img, (w - sw) / 2, (h - sh) / 2, sw, sh, -dw / 2, -dh / 2, dw, dh);
+    try {
+      const bitmap = new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(canvas)));
+      const vin = cleanVin(reader.decode(bitmap, hints).getText());
+      if (vin.length === 17) return vin;
+    } catch (e) { /* nothing readable at this size */ }
+  }
+  return null;
+}
+async function scanSticker(input) {
+  const form = input.form, file = input.files[0], msg = $('[data-vinmsg]', form);
+  if (!file) return;
+  msg.textContent = 'Reading the barcode…';
+  const img = new Image(), url = URL.createObjectURL(file);
+  try {
+    img.src = url; await img.decode();
+    await new Promise(r => setTimeout(r, 50));
+    const vin = readBarcode(img);
+    if (!vin) return msg.textContent = 'Could not read a VIN barcode. Get closer, hold steady, avoid glare, or use Scan Text in the VIN box.';
+    form.elements.vin.value = vin;
+    form.elements.vin.dispatchEvent(new Event('input', {bubbles: true}));
+    await lookupVin(form);
+  } catch (e) {
+    msg.textContent = 'Could not open that photo. Try again.';
+  } finally { URL.revokeObjectURL(url); input.value = ''; }
+}
+document.addEventListener('change', e => { if (e.target.matches('[data-scan]')) scanSticker(e.target); });
+
 /* ---------- screens ---------- */
 const view = {};
+const CONDITIONS = ['New','Used','Rebuilt','Reconditioned'];
 let filter = 'All', search = '';
 
 view.home = main => {
@@ -189,7 +251,7 @@ view.job = (main, id) => {
   };
   const drawLines = () => {
     $('#lines').innerHTML = j.lines.length ? `<table class="lines"><tr><th>Item</th><th>Qty</th><th>Price</th><th class="num">Amount</th><th></th></tr>${j.lines.map((l, i) =>
-      `<tr data-i="${i}"><td><input data-k="name" value="${esc(l.name)}" ${dis}></td><td><input class="q" data-k="qty" type="number" inputmode="decimal" min="0" step="any" value="${l.qty}" ${dis}></td><td><input class="p" data-k="price" type="number" inputmode="decimal" min="0" step="0.01" value="${l.price}" ${dis}></td><td class="num amt">${money(l.qty * l.price)}</td><td>${locked ? '' : '<button class="danger" aria-label="Remove item">✕</button>'}</td></tr>`).join('')}</table>`
+      `<tr data-i="${i}"><td><input data-k="name" value="${esc(l.name)}" ${dis}>${l.cat === 'Part' ? `<select data-k="cond" aria-label="Part condition" ${dis}>${CONDITIONS.map(c => `<option ${c === (l.cond || 'New') ? 'selected' : ''}>${c}</option>`).join('')}</select>` : ''}</td><td><input class="q" data-k="qty" type="number" inputmode="decimal" min="0" step="any" value="${l.qty}" ${dis}></td><td><input class="p" data-k="price" type="number" inputmode="decimal" min="0" step="0.01" value="${l.price}" ${dis}></td><td class="num amt">${money(l.qty * l.price)}</td><td>${locked ? '' : '<button class="danger" aria-label="Remove item">✕</button>'}</td></tr>`).join('')}</table>`
       : '<p class="mute">Tap a product to add it.</p>';
     $$('#lines tr[data-i]').forEach(tr => {
       const l = j.lines[tr.dataset.i];
@@ -197,6 +259,8 @@ view.job = (main, id) => {
         l[inp.dataset.k] = inp.dataset.k === 'name' ? inp.value : Math.max(Number(inp.value) || 0, 0);
         $('.amt', tr).textContent = money(l.qty * l.price); save(); drawTotals();
       });
+      const cond = $('select', tr);
+      if (cond) cond.onchange = () => { l.cond = cond.value; save(); };
       const x = $('button', tr);
       if (x) x.onclick = () => { j.lines.splice(tr.dataset.i, 1); save(); drawLines(); };
     });
@@ -222,7 +286,7 @@ view.job = (main, id) => {
   // jobs with money recorded stay in the books
   $('#del').hidden = (j.payments || []).length > 0;
   $('#del').onclick = () => ask(`Delete ${j.orderNo} for good?`, 'Delete', () => { db.jobs = db.jobs.filter(x => x !== j); save(); location.hash = 'home'; });
-  if ($('#unlock')) $('#unlock').onclick = () => ask('Remove the signature so you can edit? The customer will need to sign again.', 'Remove signature', () => { delete j.signature; delete j.signedOn; save(); route(); });
+  if ($('#unlock')) $('#unlock').onclick = () => ask('Remove the signature so you can edit? The customer will need to sign again.', 'Remove signature', () => { (j.history = j.history || []).push({total: totals(j).total, signer: j.signer, when: j.signedAt || nice(j.signedOn), how: j.how || 'signed in person'}); delete j.signature; delete j.signedOn; save(); route(); });
   if (!locked) {
     $('#psearch').oninput = e => { q = e.target.value.toLowerCase(); drawProducts(); };
     $$('[data-cat]').forEach(b => b.onclick = () => { cat = b.dataset.cat; $$('[data-cat]').forEach(x => x.classList.toggle('on', x === b)); drawProducts(); });
@@ -250,22 +314,23 @@ view.doc = (main, id) => {
   const s = db.settings, t = totals(j), kind = j.invoiceNo ? 'Invoice' : 'Estimate';
   main.innerHTML = `<div class="bar noprint"><a class="btn" href="#job/${j.id}">← Back</a><h1></h1>
     <button id="print">Print / Save PDF</button><button id="email">Email</button>
-    ${!j.signature && !j.invoiceNo ? '<button id="sign" class="primary">Customer sign</button>' : ''}
+    ${!j.signature && !j.invoiceNo ? '<button id="sign" class="primary">Customer approve</button>' : ''}
     ${!j.invoiceNo ? `<button id="invoice" class="${j.signature ? 'primary' : ''}">Make invoice</button>` : ''}
     ${j.invoiceNo && t.due > 0 ? '<button id="pay" class="primary">Record payment</button>' : ''}</div>
   <div class="doc">
-    <header><div><h1>${esc(s.shop)}</h1><div class="pre">${esc(s.address)}</div><div>${esc([s.phone, s.email].filter(Boolean).join(' · '))}</div></div>
+    <header><div><h1>${esc(s.shop)}</h1><div class="pre">${esc(s.address)}</div><div>${esc([s.phone, s.email].filter(Boolean).join(' · '))}</div>${s.ard ? `<div>Automotive Repair Dealer # ${esc(s.ard)}</div>` : ''}${s.epa ? `<div>EPA ID # ${esc(s.epa)}</div>` : ''}</div>
       <div class="num"><h1>${kind.toUpperCase()}</h1>${j.invoiceNo ? `<div>Invoice # ${esc(j.invoiceNo)}</div><div>Invoice date ${nice(j.invoiceDate)}</div>` : ''}<div>Sales Order # ${esc(j.orderNo)}</div><div>Date ${nice(j.date)}</div></div></header>
     <div class="cols"><div><b>Customer</b><div>${esc(j.name)}</div><div>${esc(j.address)}</div><div>${esc(j.phone)}</div><div>${esc(j.email)}</div></div>
       <div><b>Vehicle</b><div>${esc(car(j))}</div>${j.engine ? `<div>Engine ${esc(j.engine)}</div>` : ''}${j.vin ? `<div>VIN ${esc(j.vin)}</div>` : ''}${j.plate ? `<div>Plate ${esc(j.plate)}</div>` : ''}${j.mileage ? `<div>Mileage ${esc(j.mileage)}</div>` : ''}</div></div>
     ${j.concern ? `<p><b>Work requested:</b> <span class="pre">${esc(j.concern)}</span></p>` : ''}
     <table><tr><th>Item</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Amount</th></tr>${j.lines.map(l =>
-      `<tr><td>${esc(l.name)}</td><td class="num">${l.qty}</td><td class="num">${money(l.price)}</td><td class="num">${money(l.qty * l.price)}</td></tr>`).join('')}</table>
+      `<tr><td>${esc(l.name)}${l.cat === 'Part' ? ` <small>(${esc(l.cond || 'New')})</small>` : ''}</td><td class="num">${l.qty}</td><td class="num">${money(l.price)}</td><td class="num">${money(l.qty * l.price)}</td></tr>`).join('')}</table>
     <div class="totals"><div><span>Subtotal</span><span>${money(t.sub)}</span></div>${t.discount ? `<div><span>Discount</span><span>-${money(t.discount)}</span></div>` : ''}<div><span>Tax</span><span>${money(t.tax)}</span></div><div class="grand"><span>Total</span><span>${money(t.total)}</span></div>
       ${(j.payments || []).map(p => `<div><span>Paid ${nice(p.date)} (${esc(p.method)})</span><span>-${money(p.amount)}</span></div>`).join('')}${j.invoiceNo ? `<div><b>Balance due</b><b>${money(t.due)}</b></div>` : ''}</div>
     ${j.notes ? `<p class="pre">${esc(j.notes)}</p>` : ''}
-    <p class="mute pre">${esc(s.terms)}</p>
-    ${j.signature ? `<img class="sigimg" src="${esc(j.signature)}" alt="Customer signature"><div>Approved by ${esc(j.signer)} on ${nice(j.signedOn)}</div>`
+    <p class="mute pre terms">${esc(s.terms)}</p>
+    ${(j.history || []).map(h => `<div>Earlier approval: ${money(h.total)} by ${esc(h.signer)}, ${esc(h.when)} (${esc(h.how)})</div>`).join('')}
+    ${j.signature ? `${j.signature.startsWith('data:') ? `<img class="sigimg" src="${esc(j.signature)}" alt="Customer signature">` : ''}<div>Authorized by ${esc(j.signer)} on ${esc(j.signedAt || nice(j.signedOn))} (${esc(j.how || 'signed in person')}). Approved total ${money(t.total)}.</div><div>Old parts: ${j.oldParts ? 'customer wants them returned' : 'return not requested'}.</div>`
       : j.invoiceNo ? '' : '<p style="margin-top:50px">Signature ______________________________ &nbsp; Date ____________</p>'}
   </div>`;
 
@@ -285,7 +350,7 @@ view.doc = (main, id) => {
   if ($('#sign')) $('#sign').onclick = () => j.lines.length ? signPad(j) : ask('Add at least one item first.', 'OK');
   if ($('#invoice')) $('#invoice').onclick = () => {
     if (!j.lines.length) return ask('Add at least one item first.', 'OK');
-    ask(j.signature ? 'Turn this into an invoice?' : 'The customer has not signed this. Make an invoice anyway?', 'Make invoice', () => {
+    ask(j.signature ? 'Turn this into an invoice?' : 'No approval is recorded. California requires the customer to authorize work BEFORE it is done. Make an invoice anyway?', 'Make invoice', () => {
       j.invoiceNo = 'INV-' + s.nextInvoice++; j.invoiceDate = today(); save(); route();
     });
   };
@@ -305,9 +370,13 @@ view.doc = (main, id) => {
 };
 
 function signPad(j) {
-  const m = modal(`<h2>Approve estimate: ${money(totals(j).total)}</h2><p class="pre mute">${esc(db.settings.terms)}</p>
-    <label>Printed name<input id="signer" value="${esc(j.name)}"></label><p>Sign with your finger or Apple Pencil:</p>
-    <canvas class="sig"></canvas><div class="bar" style="margin-top:10px"><button data-no>Cancel</button><button id="clear">Clear</button><button class="primary" id="ok">I approve</button></div>`);
+  const m = modal(`<h2>Approve estimate: ${money(totals(j).total)}</h2><p class="pre mute" style="max-height:22vh;overflow:auto">${esc(db.settings.terms)}</p>
+    <div class="grid"><label>Name of person approving<input id="signer" value="${esc(j.name)}"></label>
+    <label>How<select id="how"><option value="signed in person">Signing here</option><option value="by phone">By phone</option><option value="by text or email">By text or email</option></select></label>
+    <label class="wide" id="contactRow" hidden>Phone number or email used<input id="contact" value="${esc(j.phone)}"></label></div>
+    <label class="check"><input type="checkbox" id="oldParts"> I want my replaced parts returned</label>
+    <div id="pad"><p>Sign with your finger or Apple Pencil:</p><canvas class="sig"></canvas></div>
+    <div class="bar" style="margin-top:10px"><button data-no>Cancel</button><button id="clear">Clear</button><button class="primary" id="ok">I approve</button></div>`);
   const c = $('canvas', m), ctx = c.getContext('2d');
   c.width = c.clientWidth * 2; c.height = c.clientHeight * 2;
   ctx.lineWidth = 5; ctx.lineCap = ctx.lineJoin = 'round';
@@ -318,10 +387,16 @@ function signPad(j) {
   c.onpointerup = c.onpointercancel = () => last = null;
   $('[data-no]', m).onclick = close;
   $('#clear', m).onclick = () => { ctx.clearRect(0, 0, c.width, c.height); drawn = false; };
+  const remote = () => $('#how', m).value !== 'signed in person';
+  $('#how', m).onchange = () => { $('#pad', m).hidden = $('#clear', m).hidden = remote(); $('#contactRow', m).hidden = !remote(); };
   $('#ok', m).onclick = () => {
-    const name = $('#signer', m).value.trim();
-    if (!drawn || !name) { $('h2', m).textContent = 'Please print your name and sign'; return; }
-    j.signature = c.toDataURL('image/png'); j.signer = name; j.signedOn = today(); save(); close(); route();
+    const name = $('#signer', m).value.trim(), contact = $('#contact', m).value.trim();
+    if (!name || (remote() ? !contact : !drawn)) { $('h2', m).textContent = remote() ? 'Enter the name and the phone or email used' : 'Please print your name and sign'; return; }
+    j.signature = remote() ? 'recorded' : c.toDataURL('image/png');
+    j.how = $('#how', m).value + (remote() ? ' at ' + contact : '');
+    j.signer = name; j.signedOn = today(); j.signedAt = new Date().toLocaleString('en-US', {dateStyle: 'short', timeStyle: 'short'});
+    j.oldParts = $('#oldParts', m).checked;
+    save(); close(); route(); ask('Approval saved. Give the customer a copy now (Print / Save PDF or Email).', 'OK');
   };
 }
 
@@ -356,11 +431,11 @@ view.catalog = main => {
 view.settings = main => {
   const s = db.settings;
   main.innerHTML = `<div class="bar"><h1>Settings</h1></div><div class="card"><form id="set" class="grid">
-    ${field(s,'shop','Shop name')}${field(s,'phone','Phone','tel')}${field(s,'email','Email','email')}${field(s,'taxRate','Sales tax (%)','number','step="0.001" min="0" inputmode="decimal"')}
+    ${field(s,'shop','Shop name')}${field(s,'ard','Bureau of Automotive Repair registration #')}${field(s,'epa','EPA ID # (if you charge disposal fees)')}${field(s,'phone','Phone','tel')}${field(s,'email','Email','email')}${field(s,'taxRate','Sales tax (%)','number','step="0.001" min="0" inputmode="decimal"')}
     <label class="wide">Shop address<textarea name="address">${esc(s.address)}</textarea></label>
     <label>Tax applies to<select name="taxLabor"><option value="">Parts only</option><option value="1" ${s.taxLabor ? 'selected' : ''}>Parts, labor and services</option></select></label>
     <label class="wide">Terms printed on estimates<textarea name="terms">${esc(s.terms)}</textarea></label></form>
-    <p class="mute">Tax changes apply to new estimates.</p></div>
+    <p class="mute">Tax changes apply to new estimates. Check your exact address at cdtfa.ca.gov; the rate can change.</p></div>
   <div class="card"><h2>Backup</h2><p class="mute">Your data is stored only on this iPad. Download a backup often and keep it in iCloud Drive.</p>
     <div class="bar"><button id="export">Download backup</button><label class="btn">Restore backup<input id="import" type="file" accept=".json,application/json" hidden></label></div></div>`;
   $('#set').oninput = e => {
