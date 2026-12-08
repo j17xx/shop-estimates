@@ -41,8 +41,9 @@ const more = [
 ].map(([cat, name, price]) => ({id: uid(), cat, name, price}));
 const conditionOf = name => /^(Used|Rebuilt) /.exec(name)?.[1] || 'New';
 
+const SHOP = 'Hubcity Starter & Generator';
 const blank = () => ({
-  settings: {shop: 'My Shop', phone: '', email: '', address: '', ard: '', epa: '', taxRate: TAX_RATE, taxLabor: false, nextOrder: 1001, nextInvoice: 1001,
+  settings: {shop: SHOP, phone: '', email: '', address: '', ard: '', epa: '', taxRate: TAX_RATE, taxLabor: false, nextOrder: 1001, nextInvoice: 1001,
     terms: TERMS, version: 2, engineItems: true},
   catalog: [...starter, ...more], jobs: []
 });
@@ -60,6 +61,7 @@ if (!db.settings.engineItems) {
   db.catalog.push(...more.filter(m => !db.catalog.some(p => p.name === m.name)));
   db.settings.engineItems = true;
 }
+if (db.settings.shop === 'My Shop') db.settings.shop = SHOP;
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(db)); }
   catch (e) { ask('Could not save! Storage is full or blocked. Download a backup from Settings now.', 'OK'); }
