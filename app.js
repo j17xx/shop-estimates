@@ -497,8 +497,33 @@ view.settings = main => {
   };
 };
 
+// PRACTICE sign-in to show the idea. It is NOT security: the real one needs an online service.
+const SIGNED = 'practiceSignIn';
+let signedIn = false;
+try { signedIn = localStorage.getItem(SIGNED) === '1'; } catch (e) {}
+function setSignedIn(on) {
+  signedIn = on;
+  try { if (on) localStorage.setItem(SIGNED, '1'); else localStorage.removeItem(SIGNED); } catch (e) {}
+}
+function loginScreen(main) {
+  main.innerHTML = `<form class="card login"><img class="welcome" src="logo.png" alt=""><h2>Shop sign in</h2>
+    <label>User<input name="user" autocomplete="off" autocapitalize="none" autocorrect="off"></label>
+    <label>Password<input name="pass" type="password" autocomplete="off"></label>
+    <p class="mute" role="alert">Practice sign-in: use <b>test</b> for both.</p>
+    <button class="primary">Sign in</button></form>`;
+  $('form', main).onsubmit = e => {
+    e.preventDefault();
+    const f = e.target.elements;
+    if (f.user.value.trim().toLowerCase() === 'test' && f.pass.value.trim().toLowerCase() === 'test') { setSignedIn(true); route(); }
+    else $('[role=alert]', main).textContent = 'That did not match. For practice, use test for both.';
+  };
+}
+
 function route() {
   close();
+  if (location.hash === '#signout') { setSignedIn(false); history.replaceState(null, '', location.pathname); }
+  $('#nav').hidden = !signedIn;
+  if (!signedIn) return loginScreen($('#main'));
   const [name, id] = (location.hash.slice(1) || 'home').split('/');
   $('#brand').textContent = db.settings.shop;
   $$('#nav a').forEach(a => a.classList.toggle('on', a.hash === '#' + name && !a.classList.contains('brand')));
