@@ -210,6 +210,21 @@ const TOPICS = [
   [/noise|knock|rattl|shak|vibrat/i, ['Diagnostic check'], true]
 ];
 
+// Extras that often go with a job on the estimate: [words in an item, price list items to offer]
+const ADDONS = [
+  [/oil change/i, ['Air filter','Cabin filter','Wiper blades (pair)','Tire rotation']],
+  [/brake pads/i, ['Brake rotor (each)','Brake fluid flush']],
+  [/tire rotation/i, ['Wheel alignment']],
+  [/timing/i, ['Water pump']],
+  [/alternator|coolant flush|water pump/i, ['Serpentine belt']],
+  [/spark plug/i, ['Air filter']]
+];
+function addonIdeas(j) {
+  const names = ADDONS.filter(([re]) => j.lines.some(l => re.test(l.name))).flatMap(a => a[1]);
+  return [...new Set(names)].filter(n => !j.lines.some(l => l.name === n)).map(n => db.catalog.find(p => p.name === n)).filter(Boolean);
+}
+const offered = j => (j.addons || []).filter(a => !j.lines.some(l => l.name === a.name));
+
 function replyBox(j, kind) {
   const shop = db.settings.shop, first = j.name.trim().split(' ')[0] || 'there', vehicle = car(j) || 'vehicle';
   const text = kind === 'bring'
@@ -296,7 +311,7 @@ view.job = (main, id) => {
     <div class="card" ${locked ? 'style="grid-column:1/-1"' : ''}><h2>Estimate</h2><div id="lines"></div>
       <div class="grid"><label>Discount ($)<input id="discount" type="number" inputmode="decimal" min="0" step="0.01" value="${j.discount || ''}" ${dis}></label>
       <label>Tax rate (%)<input id="taxRate" type="number" inputmode="decimal" min="0" step="0.001" value="${j.taxRate}" ${dis}></label></div>
-      <div class="totals" id="totals"></div></div>
+      <div class="totals" id="totals"></div><div id="addons"></div></div>
   </div>`;
 
   const who = () => $('#who').textContent = [j.name, car(j)].filter(Boolean).join(' · ');
@@ -319,7 +334,7 @@ view.job = (main, id) => {
       const x = $('button', tr);
       if (x) x.onclick = () => { j.lines.splice(tr.dataset.i, 1); save(); drawLines(); };
     });
-    drawTotals();
+    drawTotals(); drawAddons();
   };
   const drawProducts = () => {
     if (locked) return;
@@ -339,6 +354,18 @@ view.job = (main, id) => {
       const have = j.lines.find(l => l.pid === p.id);
       if (have) have.qty++; else j.lines.push({pid: p.id, cat: p.cat, name: p.name, price: p.price, qty: 1, cond: conditionOf(p.name)});
       save(); drawLines();
+  };
+  const drawAddons = () => {
+    const ideas = locked ? [] : addonIdeas(j), on = new Set(offered(j).map(a => a.name));
+    offered(j).forEach(a => { if (!locked && !ideas.some(p => p.name === a.name)) ideas.push({...a, id: a.pid}); });
+    $('#addons').innerHTML = ideas.length ? `<p style="margin-bottom:6px"><b>Offer as optional add-ons</b> <small class="mute">The customer chooses. Not in the total unless they do.</small></p>
+      <div class="chips">${ideas.map(p => `<button class="${on.has(p.name) ? 'on' : ''}" data-offer="${esc(p.name)}">${on.has(p.name) ? '✓' : '+'} ${esc(p.name)} ${money(p.price)}</button>`).join('')}</div>` : '';
+    $$('[data-offer]').forEach(b => b.onclick = () => {
+      const name = b.dataset.offer;
+      if (on.has(name)) j.addons = j.addons.filter(a => a.name !== name);
+      else { const p = ideas.find(x => x.name === name); (j.addons = j.addons || []).push({pid: p.id, cat: p.cat, name: p.name, price: p.price, qty: 1, cond: conditionOf(p.name)}); }
+      save(); drawAddons();
+    });
   };
   const drawHelp = () => {
     if (locked || !j.concern.trim()) return $('#help').innerHTML = '';
@@ -403,6 +430,7 @@ view.doc = (main, id) => {
       `<tr><td>${esc(l.name)}${l.cat === 'Part' ? ` <small>(${esc(l.cond || 'New')})</small>` : ''}</td><td class="num">${l.qty}</td><td class="num">${money(l.price)}</td><td class="num">${money(l.qty * l.price)}</td></tr>`).join('')}</table>
     <div class="totals"><div><span>Subtotal</span><span>${money(t.sub)}</span></div>${t.discount ? `<div><span>Discount</span><span>-${money(t.discount)}</span></div>` : ''}<div><span>Tax</span><span>${money(t.tax)}</span></div><div class="grand"><span>Total</span><span>${money(t.total)}</span></div>
       ${(j.payments || []).map(p => `<div><span>Paid ${nice(p.date)} (${esc(p.method)})</span><span>-${money(p.amount)}</span></div>`).join('')}${j.invoiceNo ? `<div><b>Balance due</b><b>${money(t.due)}</b></div>` : ''}</div>
+    ${!j.signature && !j.invoiceNo && offered(j).length ? `<div class="offer"><b>Recommended with your service (optional, not included in the total)</b>${offered(j).map(a => `<div>☐ ${esc(a.name)} <span>${money(a.price)}</span></div>`).join('')}<small class="mute">Plus tax on parts. Ask us to add any of these.</small></div>` : ''}
     ${j.notes ? `<p class="pre">${esc(j.notes)}</p>` : ''}
     <p class="mute pre terms">${esc(s.terms)}</p>
     ${(j.history || []).map(h => `<div>Earlier approval: ${money(h.total)} by ${esc(h.signer)}, ${esc(h.when)} (${esc(h.how)})</div>`).join('')}
@@ -446,13 +474,17 @@ view.doc = (main, id) => {
 };
 
 function signPad(j) {
-  const m = modal(`<h2>Approve estimate: ${money(totals(j).total)}</h2><p class="pre mute" style="max-height:22vh;overflow:auto">${esc(db.settings.terms)}</p>
+  const extras = offered(j);
+  const chosen = () => extras.filter((a, i) => $(`#modal [data-x="${i}"]`).checked);
+  const m = modal(`<h2>Approve estimate: ${money(totals(j).total)}</h2>
+    ${extras.length ? `<p style="margin:0"><b>Recommended add-ons (optional)</b></p>${extras.map((a, i) => `<label class="check"><input type="checkbox" data-x="${i}"> ${esc(a.name)} - ${money(a.price)}</label>`).join('')}` : ''}<p class="pre mute" style="max-height:22vh;overflow:auto">${esc(db.settings.terms)}</p>
     <div class="grid"><label>Name of person approving<input id="signer" value="${esc(j.name)}"></label>
     <label>How<select id="how"><option value="signed in person">Signing here</option><option value="by phone">By phone</option><option value="by text or email">By text or email</option></select></label>
     <label class="wide" id="contactRow" hidden>Phone number or email used<input id="contact" value="${esc(j.phone)}"></label></div>
     <label class="check"><input type="checkbox" id="oldParts"> I want my replaced parts returned</label>
     <div id="pad"><p>Sign with your finger or Apple Pencil:</p><canvas class="sig"></canvas></div>
     <div class="bar" style="margin-top:10px"><button data-no>Cancel</button><button id="clear">Clear</button><button class="primary" id="ok">I approve</button></div>`);
+  $$('[data-x]', m).forEach(box => box.onchange = () => $('h2', m).textContent = 'Approve estimate: ' + money(totals({...j, lines: [...j.lines, ...chosen()]}).total));
   const c = $('canvas', m), ctx = c.getContext('2d');
   c.width = c.clientWidth * 2; c.height = c.clientHeight * 2;
   ctx.lineWidth = 5; ctx.lineCap = ctx.lineJoin = 'round';
@@ -472,6 +504,7 @@ function signPad(j) {
     j.how = $('#how', m).value + (remote() ? ' at ' + contact : '');
     j.signer = name; j.signedOn = today(); j.signedAt = new Date().toLocaleString('en-US', {dateStyle: 'short', timeStyle: 'short'});
     j.oldParts = $('#oldParts', m).checked;
+    j.lines.push(...chosen()); j.addons = [];
     save(); close(); route(); ask('Approval saved. Give the customer a copy now (Print / Save PDF or Email).', 'OK');
   };
 }

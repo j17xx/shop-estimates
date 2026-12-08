@@ -45,9 +45,12 @@ section{display:none}section.on{display:block}
       <p class="mute">Alex Sample · 2015 Honda Civic</p>
       <div class="row"><span>Synthetic oil and filter (parts)</span><span>$35.00</span></div>
       <div class="row"><span>Oil change labor</span><span>$45.00</span></div>
-      <div class="row"><span>Tax on parts (11.25%)</span><span>$3.94</span></div>
-      <div class="row"><b>Total</b><b>$83.94</b></div>
+      <div class="row"><span>Tax on parts (11.25%)</span><span id="tax">$3.94</span></div>
+      <div class="row"><b>Total</b><b id="total">$83.94</b></div>
       <p class="mute">The shop's full terms will appear here. No extra work is done without your approval.</p></div>
+    <div class="card"><h2>Recommended with your oil change</h2><p class="mute">Optional. Tap to add.</p>
+      <label class="check"><input type="checkbox" data-price="22"> Engine air filter - $22.00</label>
+      <label class="check"><input type="checkbox" data-price="24"> Cabin air filter - $24.00</label></div>
     <div class="card"><h2>Approve and sign</h2>
       <label>Your name<input id="signer" value="Alex Sample"></label>
       <p>Sign with your finger:</p>
@@ -94,6 +97,12 @@ $('form').onsubmit = e => {
 };
 document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
 $('#clear').onclick = reset;
+document.querySelectorAll('[data-price]').forEach(box => box.onchange = () => {
+  const parts = 35 + [...document.querySelectorAll('[data-price]:checked')].reduce((a, b) => a + Number(b.dataset.price), 0);
+  const tax = Math.round(parts * 11.25 + 1e-6) / 100;
+  $('#tax').textContent = '$' + tax.toFixed(2);
+  $('#total').textContent = '$' + (parts + 45 + tax).toFixed(2);
+});
 $('#ok').onclick = () => {
   const name = $('#signer').value.trim();
   if (!drawn || !name) return $('#msg').textContent = 'Please enter your name and sign.';
