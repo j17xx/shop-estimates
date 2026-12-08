@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Hub City Performance - Demo</title>
+<link rel="stylesheet" href="styles.css">
+<style>
+main{max-width:620px}
+.demo{background:#fff1d6;color:#93510a;text-align:center;font-weight:700;padding:8px 16px;font-size:14px}
+.logo{display:block;width:150px;margin:0 auto 8px}
+.center{text-align:center}
+.full{width:100%;margin-top:12px}
+.row{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
+section{display:none}section.on{display:block}
+</style>
+</head>
+<body>
+<div class="demo">DEMO ONLY. Nothing is sent or saved. Please do not enter real information.</div>
+<main>
+  <img class="logo" src="logo.png" alt="Hub City Performance">
+
+  <section class="on" id="s1">
+    <div class="card"><h2>Tell us about your car</h2>
+      <p class="mute">We'll review this and contact you. Some problems need an inspection before we can give a price.</p>
+      <form class="grid">
+        <label>Your name<input value="Alex Sample"></label>
+        <label>Phone<input type="tel" value="555-0100"></label>
+        <label>Year, make and model<input value="2015 Honda Civic"></label>
+        <label class="wide">What's going on with your car?<textarea maxlength="300">Due for an oil change.</textarea></label>
+        <div class="wide"><button class="primary full">Send request</button></div>
+      </form></div>
+  </section>
+
+  <section id="s2">
+    <div class="card center"><h2>Request sent</h2><p>The shop will review it and get back to you.</p>
+      <p class="mute">Next in this demo: the shop sends you an estimate.</p>
+      <button class="primary full" data-go="s3">Open my estimate</button></div>
+  </section>
+
+  <section id="s3">
+    <div class="card"><h2>Estimate SO-SAMPLE</h2>
+      <p class="mute">Alex Sample · 2015 Honda Civic</p>
+      <div class="row"><span>Synthetic oil and filter (parts)</span><span>$35.00</span></div>
+      <div class="row"><span>Oil change labor</span><span>$45.00</span></div>
+      <div class="row"><span>Tax on parts (11.25%)</span><span>$3.94</span></div>
+      <div class="row"><b>Total</b><b>$83.94</b></div>
+      <p class="mute">The shop's full terms will appear here. No extra work is done without your approval.</p></div>
+    <div class="card"><h2>Approve and sign</h2>
+      <label>Your name<input id="signer" value="Alex Sample"></label>
+      <p>Sign with your finger:</p>
+      <canvas class="sig"></canvas>
+      <p class="mute" id="msg" role="alert"></p>
+      <div class="bar"><button id="clear">Clear</button><button class="primary" id="ok">I approve</button></div></div>
+  </section>
+
+  <section id="s4">
+    <div class="card center"><h2>Approved ✓</h2><p id="who"></p><img id="sigimg" alt="Your signature" style="max-width:100%;height:90px">
+      <p class="mute">In the finished version, the shop would now see this job as Approved. Paying online could come later.</p>
+      <button class="full" data-go="s1">Start the demo over</button></div>
+  </section>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const c = $('canvas'), ctx = c.getContext('2d');
+let last = null, drawn = false;
+function reset() {
+  c.width = c.clientWidth * 2; c.height = c.clientHeight * 2;
+  ctx.lineWidth = 5; ctx.lineCap = ctx.lineJoin = 'round';
+  drawn = false; $('#msg').textContent = '';
+}
+function go(id) {
+  document.querySelectorAll('section').forEach(s => s.classList.toggle('on', s.id === id));
+  if (id === 's3') reset();
+  window.scrollTo(0, 0);
+}
+const at = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height]; };
+c.onpointerdown = e => { c.setPointerCapture(e.pointerId); last = at(e); };
+c.onpointermove = e => { if (!last) return; const p = at(e); ctx.beginPath(); ctx.moveTo(...last); ctx.lineTo(...p); ctx.stroke(); last = p; drawn = true; };
+c.onpointerup = c.onpointercancel = () => last = null;
+$('form').onsubmit = e => { e.preventDefault(); go('s2'); };
+document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
+$('#clear').onclick = reset;
+$('#ok').onclick = () => {
+  const name = $('#signer').value.trim();
+  if (!drawn || !name) return $('#msg').textContent = 'Please enter your name and sign.';
+  $('#who').textContent = 'Thank you, ' + name + '.';
+  $('#sigimg').src = c.toDataURL();
+  go('s4');
+};
+</script>
+</body>
+</html>
