@@ -84,7 +84,7 @@ function totals(j) {
   const paid = round((j.payments || []).reduce((a, p) => a + p.amount, 0));
   return {sub, discount, tax, total, paid, due: round(total - paid)};
 }
-const status = j => j.invoiceNo ? (totals(j).due <= 0 ? 'Paid' : 'Invoiced') : j.signature ? 'Approved' : j.sent ? 'Sent' : 'Draft';
+const status = j => j.request && !j.lines.length && !j.sent && !j.invoiceNo ? 'Request' : j.invoiceNo ? (totals(j).due <= 0 ? 'Paid' : 'Invoiced') : j.signature ? 'Approved' : j.sent ? 'Sent' : 'Draft';
 const badge = j => `<span class="badge ${status(j)}">${status(j)}</span>`;
 const car = j => [j.year, j.make, j.model].filter(Boolean).join(' ');
 
@@ -207,12 +207,12 @@ view.home = main => {
   const collected = db.jobs.flatMap(j => j.payments || []).filter(p => p.date.startsWith(month)).reduce((a, p) => a + p.amount, 0);
   main.innerHTML = `<div class="bar"><h1>Jobs</h1><button class="primary" id="new">+ New estimate</button></div>
   <div class="stats">
-    <div class="stat"><b>${db.jobs.filter(j => ['Draft','Sent'].includes(status(j))).length}</b><span>Open estimates</span></div>
+    <div class="stat"><b>${db.jobs.filter(j => ['Request','Draft','Sent'].includes(status(j))).length}</b><span>Open estimates</span></div>
     <div class="stat"><b>${db.jobs.filter(j => status(j) === 'Approved').length}</b><span>Approved, not invoiced</span></div>
     <div class="stat"><b>${money(sumDue)}</b><span>Customers owe you</span></div>
     <div class="stat"><b>${money(collected)}</b><span>Collected this month</span></div>
   </div>
-  <div class="chips">${['All','Draft','Sent','Approved','Invoiced','Paid'].map(f => `<button class="${f === filter ? 'on' : ''}">${f}</button>`).join('')}</div>
+  <div class="chips">${['All','Request','Draft','Sent','Approved','Invoiced','Paid'].map(f => `<button class="${f === filter ? 'on' : ''}">${f}</button>`).join('')}</div>
   <input id="search" type="search" placeholder="Search name, order #, car, plate, VIN" value="${esc(search)}">
   <div class="card" style="margin-top:10px" id="list"></div>`;
   const list = () => {
@@ -519,11 +519,25 @@ function loginScreen(main) {
   };
 }
 
+// Requests left by demo.html on this same device. A real version would receive them online.
+function takeDemoRequests() {
+  try {
+    const queue = JSON.parse(localStorage.getItem('demoRequests')) || [];
+    localStorage.removeItem('demoRequests');
+    queue.forEach(r => {
+      const text = k => String(r[k] || '').slice(0, 300);
+      newJob({request: true, name: text('name'), phone: text('phone'), year: text('year'), make: text('make'), model: text('model'), concern: text('concern')});
+    });
+  } catch (e) { /* ignore a damaged request */ }
+}
+window.addEventListener('storage', e => { if (e.key === 'demoRequests' && e.newValue && signedIn && ['', '#home'].includes(location.hash)) route(); });
+
 function route() {
   close();
   if (location.hash === '#signout') { setSignedIn(false); history.replaceState(null, '', location.pathname); }
   $('#nav').hidden = !signedIn;
   if (!signedIn) return loginScreen($('#main'));
+  takeDemoRequests();
   const [name, id] = (location.hash.slice(1) || 'home').split('/');
   $('#brand').textContent = db.settings.shop;
   $$('#nav a').forEach(a => a.classList.toggle('on', a.hash === '#' + name && !a.classList.contains('brand')));

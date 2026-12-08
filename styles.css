@@ -31,7 +31,7 @@ td{padding:8px 6px;border-top:1px solid var(--line);vertical-align:middle}
 .num{text-align:right;white-space:nowrap}
 tr.tap{cursor:pointer}
 .badge{font-size:13px;font-weight:700;padding:3px 10px;border-radius:20px;background:#eef0f4;white-space:nowrap}
-.badge.Sent{background:#e3efff;color:#1849a9}.badge.Approved{background:#fff1d6;color:#93510a}.badge.Invoiced{background:#fde7e4;color:#b42318}.badge.Paid{background:#dcf5e3;color:#06703a}
+.badge.Request{background:var(--accent);color:#fff}.badge.Sent{background:#e3efff;color:#1849a9}.badge.Approved{background:#fff1d6;color:#93510a}.badge.Invoiced{background:#fde7e4;color:#b42318}.badge.Paid{background:#dcf5e3;color:#06703a}
 .split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:14px;align-items:start}
 @media(max-width:900px){.split{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}}
 .products{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:8px;max-height:60vh;overflow:auto}

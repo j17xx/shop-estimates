@@ -17,7 +17,7 @@ section{display:none}section.on{display:block}
 </style>
 </head>
 <body>
-<div class="demo">DEMO ONLY. Nothing is sent or saved. Please do not enter real information.</div>
+<div class="demo">DEMO ONLY. Nothing goes over the internet; it stays on this device. Please use made-up information.</div>
 <main>
   <img class="logo" src="logo.png" alt="Hub City Performance">
 
@@ -25,17 +25,18 @@ section{display:none}section.on{display:block}
     <div class="card"><h2>Tell us about your car</h2>
       <p class="mute">We'll review this and contact you. Some problems need an inspection before we can give a price.</p>
       <form class="grid">
-        <label>Your name<input value="Alex Sample"></label>
-        <label>Phone<input type="tel" value="555-0100"></label>
-        <label>Year, make and model<input value="2015 Honda Civic"></label>
-        <label class="wide">What's going on with your car?<textarea maxlength="300">Due for an oil change.</textarea></label>
+        <label>Your name<input name="name" maxlength="60" required value="Alex Sample"></label>
+        <label>Phone<input name="phone" type="tel" maxlength="20" required value="555-0100"></label>
+        <label>Year, make and model<input name="car" maxlength="60" value="2015 Honda Civic"></label>
+        <label class="wide">What's going on with your car?<textarea name="concern" maxlength="300">Due for an oil change.</textarea></label>
         <div class="wide"><button class="primary full">Send request</button></div>
       </form></div>
   </section>
 
   <section id="s2">
     <div class="card center"><h2>Request sent</h2><p>The shop will review it and get back to you.</p>
-      <p class="mute">Next in this demo: the shop sends you an estimate.</p>
+      <p class="mute">To see it arrive, open the <a href="./#home">shop side</a> on this same device (test / test).</p>
+      <p class="mute">Or continue to see how signing an estimate would look.</p>
       <button class="primary full" data-go="s3">Open my estimate</button></div>
   </section>
 
@@ -79,7 +80,18 @@ const at = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.le
 c.onpointerdown = e => { c.setPointerCapture(e.pointerId); last = at(e); };
 c.onpointermove = e => { if (!last) return; const p = at(e); ctx.beginPath(); ctx.moveTo(...last); ctx.lineTo(...p); ctx.stroke(); last = p; drawn = true; };
 c.onpointerup = c.onpointercancel = () => last = null;
-$('form').onsubmit = e => { e.preventDefault(); go('s2'); };
+$('form').onsubmit = e => {
+  e.preventDefault();
+  const d = Object.fromEntries(new FormData(e.target));
+  const words = d.car.trim().split(/\s+/);
+  const year = /^(19|20)\d\d$/.test(words[0]) ? words.shift() : '';
+  try {
+    const queue = JSON.parse(localStorage.getItem('demoRequests')) || [];
+    queue.push({name: d.name, phone: d.phone, year, make: words.shift() || '', model: words.join(' '), concern: d.concern});
+    localStorage.setItem('demoRequests', JSON.stringify(queue));
+  } catch (err) { /* storage blocked: the demo still continues */ }
+  go('s2');
+};
 document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
 $('#clear').onclick = reset;
 $('#ok').onclick = () => {
