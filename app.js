@@ -41,7 +41,7 @@ const more = [
 ].map(([cat, name, price]) => ({id: uid(), cat, name, price}));
 const conditionOf = name => /^(Used|Rebuilt) /.exec(name)?.[1] || 'New';
 
-const SHOP = 'Hubcity Starter & Generator';
+const SHOP = 'Hub City Performance';
 // Price list folders, in the order shown. Items saved without one are sorted by name.
 const FOLDERS = ['Maintenance','Brakes','Engine','Transmission & Clutch','Battery & Electrical','Air Conditioning','Tires & Alignment','Labor & Diagnosis','Other'];
 const RULES = [[/transmission|clutch|torque|shift solenoid/i, 3],[/engine|head gasket|timing|cylinder head|piston|water pump|oil pump/i, 2],[/brake/i, 1],[/air conditioning|a\/c/i, 5],
@@ -68,7 +68,7 @@ if (!db.settings.engineItems) {
   db.catalog.push(...more.filter(m => !db.catalog.some(p => p.name === m.name)));
   db.settings.engineItems = true;
 }
-if (db.settings.shop === 'My Shop') db.settings.shop = SHOP;
+if (['My Shop', 'Hubcity Starter & Generator'].includes(db.settings.shop)) db.settings.shop = SHOP;
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(db)); }
   catch (e) { ask('Could not save! Storage is full or blocked. Download a backup from Settings now.', 'OK'); }
