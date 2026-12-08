@@ -197,6 +197,36 @@ document.addEventListener('change', e => { if (e.target.matches('[data-scan]')) 
 
 /* ---------- screens ---------- */
 const view = {};
+// Word matching only, not a diagnosis: [words, price list items to offer, needs a look first]
+const TOPICS = [
+  [/oil change/i, ['Oil change - synthetic','Oil change - conventional'], false],
+  [/brake|squeak|grind/i, ['Diagnostic check','Brake pads - front','Brake pads - rear','Brake rotor (each)'], true],
+  [/tire|alignment|pulls/i, ['Tire rotation','Wheel alignment'], false],
+  [/battery|won.?t start|no start|crank|click/i, ['Diagnostic check','Battery','Starter','Alternator'], true],
+  [/check engine|light (is )?on/i, ['Diagnostic check'], true],
+  [/overheat|coolant|running hot/i, ['Diagnostic check','Coolant flush','Water pump'], true],
+  [/transmission|shifting|gear|clutch|slipping/i, ['Transmission diagnosis','Transmission fluid and filter service'], true],
+  [/air condition|\ba\/?c\b|not (blowing )?cold/i, ['Diagnostic check','Air conditioning recharge'], true],
+  [/noise|knock|rattl|shak|vibrat/i, ['Diagnostic check'], true]
+];
+
+function replyBox(j, kind) {
+  const shop = db.settings.shop, first = j.name.trim().split(' ')[0] || 'there', vehicle = car(j) || 'vehicle';
+  const text = kind === 'bring'
+    ? `Hi ${first}, this is ${shop}. We got your request about your ${vehicle}. We need to see the car before we can give a price. When can you bring it in?`
+    : `Hi ${first}, this is ${shop}. Thank you for your request about your ${vehicle}. We are not able to help with this one.`;
+  const m = modal(`<h2>Reply to ${esc(j.name || 'customer')}</h2><textarea style="min-height:130px">${esc(text)}</textarea>
+    <p class="mute">This opens your own Messages or Mail. Nothing is sent until you tap Send there.</p>
+    <div class="bar"><button data-no>Cancel</button><button data-by="email">Email</button><button class="primary" data-by="text">Text message</button></div>`);
+  $('[data-no]', m).onclick = close;
+  $$('[data-by]', m).forEach(b => b.onclick = () => {
+    const body = encodeURIComponent($('textarea', m).value), phone = j.phone.replace(/[^0-9+]/g, ''), byText = b.dataset.by === 'text';
+    if (byText ? !phone : !j.email) return $('h2', m).textContent = byText ? 'No phone number on this job' : 'No email on this job';
+    j.replied = (kind === 'bring' ? 'Asked to bring the car in' : 'Replied: cannot help') + ' on ' + nice(today());
+    save(); close(); route();
+    location.href = byText ? `sms:${phone}?&body=${body}` : `mailto:${encodeURIComponent(j.email).replace('%40', '@')}?subject=${encodeURIComponent('Your request - ' + shop)}&body=${body}`;
+  });
+}
 const openFolders = new Set();
 const CONDITIONS = ['New','Used','Rebuilt','Reconditioned'];
 let filter = 'All', search = '';
@@ -256,6 +286,7 @@ view.job = (main, id) => {
   <details class="card" ${j.name && j.lines.length ? '' : 'open'}><summary><b>Customer &amp; vehicle</b> <span class="mute" id="who"></span></summary>
     <form id="cust" class="grid" style="margin-top:10px"><fieldset ${dis} style="display:contents">${field(j,'date','Date','date')}${customerFields(j)}
     <label class="wide">Notes shown to customer<textarea name="notes">${esc(j.notes)}</textarea></label></fieldset></form></details>
+  <div id="help"></div>
   <div class="split">
     ${locked ? '' : `<div class="card"><h2>Tap to add</h2>
       <input id="psearch" type="search" placeholder="Search parts and services">
@@ -302,16 +333,29 @@ view.job = (main, id) => {
     }
     const items = db.catalog.filter(p => q ? p.name.toLowerCase().includes(q) : folderOf(p) === folder).sort(inOrder);
     $('#products').innerHTML = items.map(p => `<button data-id="${p.id}">${esc(p.name)}<small>${money(p.price)} · ${p.cat}</small></button>`).join('') || '<p class="mute">Nothing found.</p>';
-    $$('#products button').forEach(b => b.onclick = () => {
-      const p = db.catalog.find(x => x.id === b.dataset.id);
+    $$('#products button[data-id]').forEach(b => b.onclick = () => addItem(db.catalog.find(x => x.id === b.dataset.id)));
+  };
+  const addItem = p => {
       const have = j.lines.find(l => l.pid === p.id);
       if (have) have.qty++; else j.lines.push({pid: p.id, cat: p.cat, name: p.name, price: p.price, qty: 1, cond: conditionOf(p.name)});
       save(); drawLines();
-    });
   };
-  who(); drawLines(); drawProducts();
+  const drawHelp = () => {
+    if (locked || !j.concern.trim()) return $('#help').innerHTML = '';
+    const hits = TOPICS.filter(t => t[0].test(j.concern));
+    const items = [...new Set(hits.flatMap(t => t[1]))].map(n => db.catalog.find(p => p.name === n)).filter(Boolean);
+    const advice = !hits.length ? 'No suggestion for this one. You may want to see the car first.'
+      : hits.some(t => t[2]) ? 'Probably needs a look before you give a price.' : 'Simple job: you could send a price now.';
+    $('#help').innerHTML = `<div class="card"><h2>Customer says</h2><p class="pre">${esc(j.concern)}</p><p><b>${advice}</b></p>
+      ${items.length ? `<small class="mute">Suggested items, tap to add:</small><div class="chips">${items.map(p => `<button data-add="${p.id}">+ ${esc(p.name)}</button>`).join('')}</div>` : ''}
+      <div class="bar" style="margin:0"><button class="primary" data-reply="bring">Ask to bring car in</button><a class="btn" href="#doc/${j.id}">Send estimate</a><button data-reply="no">Can't help</button></div>
+      ${j.replied ? `<small class="mute">${esc(j.replied)}</small>` : ''}</div>`;
+    $$('[data-add]').forEach(b => b.onclick = () => addItem(db.catalog.find(p => p.id === b.dataset.add)));
+    $$('[data-reply]').forEach(b => b.onclick = () => replyBox(j, b.dataset.reply));
+  };
+  who(); drawLines(); drawProducts(); drawHelp();
 
-  $('#cust').oninput = e => { j[e.target.name] = e.target.value; save(); who(); };
+  $('#cust').oninput = e => { j[e.target.name] = e.target.value; save(); who(); if (e.target.name === 'concern') drawHelp(); };
   $('#cust').onsubmit = e => e.preventDefault();
   $('#discount').oninput = e => { j.discount = Math.max(Number(e.target.value) || 0, 0); save(); drawTotals(); };
   $('#taxRate').oninput = e => { j.taxRate = Math.max(Number(e.target.value) || 0, 0); save(); drawTotals(); };
