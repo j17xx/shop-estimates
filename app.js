@@ -42,6 +42,13 @@ const more = [
 const conditionOf = name => /^(Used|Rebuilt) /.exec(name)?.[1] || 'New';
 
 const SHOP = 'Hubcity Starter & Generator';
+// Price list folders, in the order shown. Items saved without one are sorted by name.
+const FOLDERS = ['Maintenance','Brakes','Engine','Transmission & Clutch','Battery & Electrical','Air Conditioning','Tires & Alignment','Labor & Diagnosis','Other'];
+const RULES = [[/transmission|clutch|torque|shift solenoid/i, 3],[/engine|head gasket|timing|cylinder head|piston|water pump|oil pump/i, 2],[/brake/i, 1],[/air conditioning|a\/c/i, 5],
+  [/battery|starter|alternator/i, 4],[/tire|alignment/i, 6],[/^labor|diagnos/i, 7],[/oil change|filter|wiper|spark|belt|coolant/i, 0]];
+const folderOf = p => FOLDERS.includes(p.folder) ? p.folder : FOLDERS[(RULES.find(([re]) => re.test(p.name)) || [0, 8])[1]];
+const inOrder = (a, b) => a.name.localeCompare(b.name);
+
 const blank = () => ({
   settings: {shop: SHOP, phone: '', email: '', address: '', ard: '', epa: '', taxRate: TAX_RATE, taxLabor: false, nextOrder: 1001, nextInvoice: 1001,
     terms: TERMS, version: 2, engineItems: true},
@@ -190,6 +197,7 @@ document.addEventListener('change', e => { if (e.target.matches('[data-scan]')) 
 
 /* ---------- screens ---------- */
 const view = {};
+const openFolders = new Set();
 const CONDITIONS = ['New','Used','Rebuilt','Reconditioned'];
 let filter = 'All', search = '';
 
@@ -238,7 +246,7 @@ view.intake = main => {
 view.job = (main, id) => {
   const j = db.jobs.find(x => x.id === id);
   if (!j) return location.hash = 'home';
-  let cat = 'All', q = '';
+  let folder = '', q = '';
   const locked = !!(j.signature || j.invoiceNo);
   const dis = locked ? 'disabled' : '';
   main.innerHTML = `<div class="bar"><h1>${esc(j.orderNo)} ${badge(j)}</h1>
@@ -251,7 +259,7 @@ view.job = (main, id) => {
   <div class="split">
     ${locked ? '' : `<div class="card"><h2>Tap to add</h2>
       <input id="psearch" type="search" placeholder="Search parts and services">
-      <div class="chips" style="margin-top:10px">${['All','Labor','Service','Part'].map(c => `<button data-cat="${c}" class="${c === 'All' ? 'on' : ''}">${c}</button>`).join('')}</div>
+      <div id="crumb" style="margin:10px 0"></div>
       <div class="products" id="products"></div>
       <button id="custom" style="width:100%;margin-top:8px">+ Custom item</button></div>`}
     <div class="card" ${locked ? 'style="grid-column:1/-1"' : ''}><h2>Estimate</h2><div id="lines"></div>
@@ -284,8 +292,16 @@ view.job = (main, id) => {
   };
   const drawProducts = () => {
     if (locked) return;
-    const items = db.catalog.filter(p => (cat === 'All' || p.cat === cat) && p.name.toLowerCase().includes(q));
-    $('#products').innerHTML = items.map(p => `<button data-id="${p.id}">${esc(p.name)}<small>${money(p.price)}</small></button>`).join('') || '<p class="mute">Nothing found.</p>';
+    $('#crumb').innerHTML = q ? '<b>Search results</b>' : folder ? `<button id="up">← Folders</button> <b>${esc(folder)}</b>` : '<b>Choose a folder</b>';
+    if ($('#up')) $('#up').onclick = () => { folder = ''; drawProducts(); };
+    if (!folder && !q) {
+      $('#products').innerHTML = FOLDERS.map((f, i) => [f, i, db.catalog.filter(p => folderOf(p) === f).length]).filter(x => x[2])
+        .map(([f, i, n]) => `<button class="folder" data-f="${i}">📁 ${esc(f)}<small>${n} item${n > 1 ? 's' : ''}</small></button>`).join('');
+      $$('#products [data-f]').forEach(b => b.onclick = () => { folder = FOLDERS[b.dataset.f]; drawProducts(); });
+      return;
+    }
+    const items = db.catalog.filter(p => q ? p.name.toLowerCase().includes(q) : folderOf(p) === folder).sort(inOrder);
+    $('#products').innerHTML = items.map(p => `<button data-id="${p.id}">${esc(p.name)}<small>${money(p.price)} · ${p.cat}</small></button>`).join('') || '<p class="mute">Nothing found.</p>';
     $$('#products button').forEach(b => b.onclick = () => {
       const p = db.catalog.find(x => x.id === b.dataset.id);
       const have = j.lines.find(l => l.pid === p.id);
@@ -305,7 +321,6 @@ view.job = (main, id) => {
   if ($('#unlock')) $('#unlock').onclick = () => ask('Remove the signature so you can edit? The customer will need to sign again.', 'Remove signature', () => { (j.history = j.history || []).push({total: totals(j).total, signer: j.signer, when: j.signedAt || nice(j.signedOn), how: j.how || 'signed in person'}); delete j.signature; delete j.signedOn; save(); route(); });
   if (!locked) {
     $('#psearch').oninput = e => { q = e.target.value.toLowerCase(); drawProducts(); };
-    $$('[data-cat]').forEach(b => b.onclick = () => { cat = b.dataset.cat; $$('[data-cat]').forEach(x => x.classList.toggle('on', x === b)); drawProducts(); });
     $('#custom').onclick = () => itemForm({cat: 'Part'}, 'Add to estimate', item => { j.lines.push({...item, qty: 1}); save(); drawLines(); });
   }
 };
@@ -314,13 +329,14 @@ function itemForm(item, button, done) {
   const m = modal(`<h2>Item</h2><form class="grid">
     <label class="wide">Name<input name="name" required value="${esc(item.name)}"></label>
     <label>Type<select name="cat">${['Part','Service','Labor'].map(c => `<option ${c === item.cat ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+    <label>Folder<select name="folder">${FOLDERS.map(f => `<option ${f === (item.name ? folderOf(item) : 'Other') ? 'selected' : ''}>${esc(f)}</option>`).join('')}</select></label>
     <label>Price ($)<input name="price" type="number" inputmode="decimal" min="0" step="0.01" required value="${item.price ?? ''}"></label>
     <button type="button" data-no>Cancel</button><button class="primary">${button}</button></form>`);
   $('[data-no]', m).onclick = close;
   $('form', m).onsubmit = e => {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(e.target));
-    close(); done({name: d.name, cat: d.cat, price: Number(d.price)});
+    close(); done({name: d.name, cat: d.cat, folder: d.folder, price: Number(d.price)});
   };
 }
 
@@ -433,10 +449,13 @@ view.customers = main => {
 };
 
 view.catalog = main => {
-  main.innerHTML = `<div class="bar"><h1>Price list</h1><button class="primary" id="add">+ Add item</button></div><div class="card"><table><tr><th>Item</th><th>Type</th><th class="num">Price</th><th></th></tr>${
-    [...db.catalog].sort((a, b) => a.cat.localeCompare(b.cat) || a.name.localeCompare(b.name)).map(p =>
-    `<tr data-id="${p.id}"><td>${esc(p.name)}</td><td>${p.cat}</td><td class="num">${money(p.price)}</td><td class="num"><button data-a="edit">Edit</button> <button data-a="del" class="danger">✕</button></td></tr>`).join('')}</table></div>`;
-  $('#add').onclick = () => itemForm({cat: 'Part'}, 'Save', i => { db.catalog.push({id: uid(), ...i}); save(); route(); });
+  main.innerHTML = `<div class="bar"><h1>Price list</h1><button class="primary" id="add">+ Add item</button></div>` + FOLDERS.map(f => {
+    const items = db.catalog.filter(p => folderOf(p) === f).sort(inOrder);
+    return items.length ? `<details class="card" data-folder="${esc(f)}" ${openFolders.has(f) ? 'open' : ''}><summary>📁 <b>${esc(f)}</b> <span class="mute">${items.length}</span></summary><table><tr><th>Item</th><th>Type</th><th class="num">Price</th><th></th></tr>${items.map(p =>
+      `<tr data-id="${p.id}"><td>${esc(p.name)}</td><td>${p.cat}</td><td class="num">${money(p.price)}</td><td class="num"><button data-a="edit">Edit</button> <button data-a="del" class="danger">✕</button></td></tr>`).join('')}</table></details>` : '';
+  }).join('');
+  $$('details[data-folder]').forEach(d => d.ontoggle = () => { if (d.open) openFolders.add(d.dataset.folder); else openFolders.delete(d.dataset.folder); });
+  $('#add').onclick = () => itemForm({cat: 'Part'}, 'Save', i => { db.catalog.push({id: uid(), ...i}); openFolders.add(i.folder); save(); route(); });
   $$('[data-a]').forEach(b => b.onclick = () => {
     const p = db.catalog.find(x => x.id === b.closest('tr').dataset.id);
     if (b.dataset.a === 'edit') itemForm(p, 'Save', i => { Object.assign(p, i); save(); route(); });

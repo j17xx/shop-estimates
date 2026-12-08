@@ -52,6 +52,7 @@ canvas.sig{width:100%;height:220px;border:2px dashed var(--line);border-radius:1
 .doc .cols{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:14px}
 .doc img.sigimg{height:80px;border-bottom:1px solid #000;max-width:100%}
 .pre{white-space:pre-wrap}
+summary{min-height:32px;cursor:pointer}.products button.folder{font-size:17px;justify-content:center}
 .terms{font-size:12px}.lines select{min-height:34px;font-size:14px;margin-top:4px;width:auto}
 .check{display:flex;gap:10px;align-items:center;font-size:16px;margin:10px 0}.check input{width:24px;min-height:24px;margin:0}
 .vinrow{display:grid;grid-template-columns:1fr auto auto;gap:4px 10px;align-items:end}.vinrow small{grid-column:1/-1}
