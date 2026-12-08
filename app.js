@@ -31,10 +31,20 @@ const TERMS = [
 // Compton rate from October 1, 2026 (CDTFA). Parts are taxed; repair labor is not.
 const TAX_RATE = 11.25;
 
+// Engine and transmission items, added later. Prices are examples.
+const more = [
+  ['Service','Engine rebuild - 4 cylinder (labor)',1800],['Service','Engine rebuild - V6 (labor)',2400],['Service','Engine rebuild - V8 (labor)',2800],
+  ['Service','Engine removal and installation',1200],['Service','Head gasket replacement (labor)',1100],['Service','Timing chain or belt replacement (labor)',550],['Service','Cylinder head machine work (sublet)',350],
+  ['Part','Engine gasket set',250],['Part','Piston ring set',120],['Part','Engine bearing set',140],['Part','Timing chain or belt kit',180],['Part','Water pump',95],['Part','Oil pump',110],['Part','Used engine',1500],['Part','Rebuilt engine',3200],
+  ['Service','Transmission diagnosis',150],['Service','Transmission fluid and filter service',189],['Service','Transmission removal and installation',900],['Service','Transmission rebuild - automatic (labor)',1600],['Service','Transmission rebuild - manual (labor)',1100],['Service','Clutch replacement (labor)',650],
+  ['Part','Transmission rebuild kit',350],['Part','Torque converter',280],['Part','Shift solenoid',85],['Part','Clutch kit',320],['Part','Transmission fluid (per quart)',14],['Part','Used transmission',1200],['Part','Rebuilt transmission',2400]
+].map(([cat, name, price]) => ({id: uid(), cat, name, price}));
+const conditionOf = name => /^(Used|Rebuilt) /.exec(name)?.[1] || 'New';
+
 const blank = () => ({
   settings: {shop: 'My Shop', phone: '', email: '', address: '', ard: '', epa: '', taxRate: TAX_RATE, taxLabor: false, nextOrder: 1001, nextInvoice: 1001,
-    terms: TERMS, version: 2},
-  catalog: starter, jobs: []
+    terms: TERMS, version: 2, engineItems: true},
+  catalog: [...starter, ...more], jobs: []
 });
 
 let db = blank();
@@ -45,6 +55,10 @@ if (db.settings.version !== 2) {
   if (st.terms === OLD_TERMS) st.terms = TERMS;
   if (!st.taxRate) st.taxRate = TAX_RATE;
   st.version = 2;
+}
+if (!db.settings.engineItems) {
+  db.catalog.push(...more.filter(m => !db.catalog.some(p => p.name === m.name)));
+  db.settings.engineItems = true;
 }
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(db)); }
@@ -273,7 +287,7 @@ view.job = (main, id) => {
     $$('#products button').forEach(b => b.onclick = () => {
       const p = db.catalog.find(x => x.id === b.dataset.id);
       const have = j.lines.find(l => l.pid === p.id);
-      if (have) have.qty++; else j.lines.push({pid: p.id, cat: p.cat, name: p.name, price: p.price, qty: 1});
+      if (have) have.qty++; else j.lines.push({pid: p.id, cat: p.cat, name: p.name, price: p.price, qty: 1, cond: conditionOf(p.name)});
       save(); drawLines();
     });
   };
