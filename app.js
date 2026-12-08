@@ -231,7 +231,7 @@ view.home = main => {
 };
 
 view.intake = main => {
-  main.innerHTML = `<div class="card"><h1>Welcome to ${esc(db.settings.shop)}</h1>
+  main.innerHTML = `<div class="card"><img class="welcome" src="logo.png" alt=""><h1>Welcome to ${esc(db.settings.shop)}</h1>
   <p class="mute">Please tell us about you and your vehicle, then hand the iPad back.</p>
   <form class="grid">${customerFields({})}<div class="wide"><button class="primary" style="width:100%">Submit</button></div></form></div>`;
   $('form').onsubmit = e => {
@@ -350,7 +350,7 @@ view.doc = (main, id) => {
     ${!j.invoiceNo ? `<button id="invoice" class="${j.signature ? 'primary' : ''}">Make invoice</button>` : ''}
     ${j.invoiceNo && t.due > 0 ? '<button id="pay" class="primary">Record payment</button>' : ''}</div>
   <div class="doc">
-    <header><div><h1>${esc(s.shop)}</h1><div class="pre">${esc(s.address)}</div><div>${esc([s.phone, s.email].filter(Boolean).join(' · '))}</div>${s.ard ? `<div>Automotive Repair Dealer # ${esc(s.ard)}</div>` : ''}${s.epa ? `<div>EPA ID # ${esc(s.epa)}</div>` : ''}</div>
+    <header><img class="doclogo" src="logo.png" alt="Logo"><div style="margin-right:auto"><h1>${esc(s.shop)}</h1><div class="pre">${esc(s.address)}</div><div>${esc([s.phone, s.email].filter(Boolean).join(' · '))}</div>${s.ard ? `<div>Automotive Repair Dealer # ${esc(s.ard)}</div>` : ''}${s.epa ? `<div>EPA ID # ${esc(s.epa)}</div>` : ''}</div>
       <div class="num"><h1>${kind.toUpperCase()}</h1>${j.invoiceNo ? `<div>Invoice # ${esc(j.invoiceNo)}</div><div>Invoice date ${nice(j.invoiceDate)}</div>` : ''}<div>Sales Order # ${esc(j.orderNo)}</div><div>Date ${nice(j.date)}</div></div></header>
     <div class="cols"><div><b>Customer</b><div>${esc(j.name)}</div><div>${esc(j.address)}</div><div>${esc(j.phone)}</div><div>${esc(j.email)}</div></div>
       <div><b>Vehicle</b><div>${esc(car(j))}</div>${j.engine ? `<div>Engine ${esc(j.engine)}</div>` : ''}${j.vin ? `<div>VIN ${esc(j.vin)}</div>` : ''}${j.plate ? `<div>Plate ${esc(j.plate)}</div>` : ''}${j.mileage ? `<div>Mileage ${esc(j.mileage)}</div>` : ''}</div></div>
